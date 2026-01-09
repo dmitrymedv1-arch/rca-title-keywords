@@ -873,19 +873,46 @@ def create_zip_file(figures, df, settings):
     """Create ZIP file with all graphs"""
     zip_buffer = io.BytesIO()
     
+    successful_exports = 0
+    html_exports = 0
+    
     with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
         for i, fig in enumerate(figures, 1):
             if fig is not None:
                 try:
-                    # Try to save as PNG
-                    img_bytes = fig.to_image(format="png", width=1200, height=800, scale=2)
-                    filename = f"graph_{i:02d}.png"
+                    # First, validate the figure
+                    if hasattr(fig, 'data') and len(fig.data) > 0:
+                        # Ensure figure has valid layout
+                        fig.update_layout(width=1200, height=800)
+                        
+                        # Try to save as PNG
+                        img_bytes = fig.to_image(
+                            format="png", 
+                            width=1200, 
+                            height=800, 
+                            scale=1  # Changed from 2 to 1 for reliability
+                        )
+                        filename = f"graph_{i:02d}.png"
+                        successful_exports += 1
+                    else:
+                        raise ValueError(f"Graph {i} has no data")
+                        
                 except Exception as e:
                     # Fallback: save as HTML
-                    st.warning(f"Could not export graph {i} as PNG. Saving as HTML instead.")
-                    html_content = fig.to_html(full_html=False, include_plotlyjs='cdn')
-                    img_bytes = html_content.encode('utf-8')
-                    filename = f"graph_{i:02d}.html"
+                    try:
+                        html_content = fig.to_html(
+                            full_html=False, 
+                            include_plotlyjs='cdn',
+                            config={'responsive': True}
+                        )
+                        img_bytes = html_content.encode('utf-8')
+                        filename = f"graph_{i:02d}.html"
+                        html_exports += 1
+                    except Exception as inner_e:
+                        # Create a simple text placeholder
+                        error_text = f"Graph {i} could not be exported. Error: {str(e)[:100]}"
+                        img_bytes = error_text.encode('utf-8')
+                        filename = f"graph_{i:02d}.txt"
                 
                 # Add to ZIP
                 zip_file.writestr(filename, img_bytes)
@@ -902,6 +929,8 @@ def create_zip_file(figures, df, settings):
 Generation date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
 Total terms analyzed: {len(df)}
 Graphs generated: {len([f for f in figures if f is not None])}
+Successfully exported as PNG: {successful_exports}
+Exported as HTML: {html_exports}
 
 DATA SUMMARY:
 - Average stability: {df['Stability'].mean():.3f}
@@ -1277,5 +1306,6 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
 
 
