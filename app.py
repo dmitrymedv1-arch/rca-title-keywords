@@ -368,7 +368,7 @@ def plot_5_stability_vs_significance(df, settings):
         top_terms = pd.concat([
             df_filtered.nlargest(3, 'Total norm count'),
             df_filtered.nlargest(3, 'Stability'),
-            df_filtered.nlargest(3, 'Transfer Index').abs()
+            df_filtered.assign(Transfer_Index_abs=lambda x: x['Transfer Index'].abs()).nlargest(3, 'Transfer_Index_abs')
         ]).drop_duplicates(subset=['Title term'])
     else:
         top_terms = pd.DataFrame()
@@ -1272,3 +1272,4 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
