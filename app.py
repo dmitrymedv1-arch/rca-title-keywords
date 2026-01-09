@@ -366,16 +366,21 @@ def plot_6_clustered_heatmap(df):
     matrix = np.array(matrix).T  # Транспонируем для правильной ориентации
     
     fig = go.Figure(data=go.Heatmap(
-        z=matrix,
-        x=['Ссылки', 'Анализ', 'Цитирование'],
-        y=terms,
-        colorscale='Viridis',
-        hoverongaps=False,
-        colorbar=dict(title="Нормализованная<br>частота", titleside="right"),
-        text=np.round(matrix, 3),
-        texttemplate='%{text}',
-        textfont={"size": 10}
-    ))
+      z=matrix,
+      x=['Ссылки', 'Анализ', 'Цитирование'],
+      y=terms,
+      colorscale='Viridis',
+      hoverongaps=False,
+      colorbar=dict(
+          title=dict(
+              text="Нормализованная<br>частота",
+              side="right"
+          )
+      ),
+      text=np.round(matrix, 3),
+      texttemplate='%{text}',
+      textfont={"size": 10}
+  ))
     
     fig.update_layout(
         title='<b>6. Тепловая карта частот терминов</b><br><i>Топ-50 терминов по общей значимости</i>',
@@ -983,4 +988,5 @@ def main():
 
 # Запуск приложения
 if __name__ == "__main__":
+
     main()
