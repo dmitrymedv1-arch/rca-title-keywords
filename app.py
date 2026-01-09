@@ -876,11 +876,16 @@ def create_zip_file(figures, df, settings):
     with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
         for i, fig in enumerate(figures, 1):
             if fig is not None:
-                # Save each graph
-                img_bytes = fig.to_image(format="png", width=1200, height=800, scale=2)
-                
-                # Create filename
-                filename = f"graph_{i:02d}.png"
+                try:
+                    # Try to save as PNG
+                    img_bytes = fig.to_image(format="png", width=1200, height=800, scale=2)
+                    filename = f"graph_{i:02d}.png"
+                except Exception as e:
+                    # Fallback: save as HTML
+                    st.warning(f"Could not export graph {i} as PNG. Saving as HTML instead.")
+                    html_content = fig.to_html(full_html=False, include_plotlyjs='cdn')
+                    img_bytes = html_content.encode('utf-8')
+                    filename = f"graph_{i:02d}.html"
                 
                 # Add to ZIP
                 zip_file.writestr(filename, img_bytes)
@@ -1272,4 +1277,5 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
 
