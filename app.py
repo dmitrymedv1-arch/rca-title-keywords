@@ -945,18 +945,39 @@ def plot_6_clustered_heatmap(df, settings):
         # Adjust x-axis font size
         ax.set_xticklabels(ax.get_xticklabels(), fontsize=settings.get('font_size_axes', 11), rotation=0)
         
-        # Add values to cells if not too many
-        if n_terms <= 30 and len(available_metrics) <= 5:
-            for i in range(len(terms)):
-                for j in range(len(available_metrics)):
-                    value = df_top.iloc[i][available_metrics[j]]
-                    if not np.isnan(value):
-                        # Choose text color based on cell color
-                        cell_color = matrix[i, j]
-                        text_color = 'white' if cell_color > 0.5 else 'black'
-                        ax.text(j + 0.5, i + 0.5, f'{value:.3f}',
-                               ha='center', va='center', 
-                               color=text_color, fontsize=8)
+        # Add values to cells if the setting is enabled
+        if settings.get('show_heatmap_values', True):
+            # Add values only if not too many cells
+            if n_terms <= 30 and len(available_metrics) <= 5:
+                for i in range(len(terms)):
+                    for j in range(len(available_metrics)):
+                        # Get original value (not normalized)
+                        value = df_top.iloc[i][available_metrics[j]]
+                        if not np.isnan(value):
+                            # Choose text color based on cell color for better contrast
+                            cell_color = matrix[i, j]
+                            text_color = 'white' if cell_color > 0.6 else 'black'
+                            
+                            # Format value based on magnitude
+                            if value >= 10:
+                                formatted_value = f'{value:.0f}'
+                            elif value >= 1:
+                                formatted_value = f'{value:.1f}'
+                            elif value >= 0.1:
+                                formatted_value = f'{value:.2f}'
+                            else:
+                                formatted_value = f'{value:.3f}'
+                            
+                            ax.text(j + 0.5, i + 0.5, formatted_value,
+                                   ha='center', va='center', 
+                                   color=text_color, fontsize=8, fontweight='bold')
+            else:
+                # Add annotation that values are hidden due to size
+                ax.text(0.5, 0.02, f'Values hidden: {n_terms}×{len(available_metrics)} cells', 
+                       transform=ax.transAxes, ha='center', va='bottom',
+                       fontsize=9, fontstyle='italic', alpha=0.7,
+                       bbox=dict(boxstyle='round', facecolor='white', alpha=0.8))
+    
     else:
         ax.text(0.5, 0.5, 'Insufficient data for heatmap\n(need multiple terms and metrics)', 
                ha='center', va='center', transform=ax.transAxes, fontsize=12)
@@ -965,8 +986,10 @@ def plot_6_clustered_heatmap(df, settings):
     ax = apply_scientific_style(ax, settings)
     
     # Title
-    ax.set_title(f'6. Term Frequency Heatmap\nTop {len(df_top)} terms by overall significance', 
-                fontweight='bold', pad=20)
+    title = f'6. Term Frequency Heatmap\nTop {len(df_top)} terms by overall significance'
+    if not settings.get('show_heatmap_values', True):
+        title += ' (values hidden)'
+    ax.set_title(title, fontweight='bold', pad=20)
     
     # Remove x and y axis labels (they're in the heatmap)
     ax.set_xlabel('')
@@ -1643,7 +1666,8 @@ def main():
             'show_labels': True,
             'label_angle_strategy': 'auto',
             'grid_alpha': 0.3,
-            'axis_linewidth': 1.5
+            'axis_linewidth': 1.5,
+            'show_heatmap_values': True
         }
     
     # Sidebar with settings
@@ -1780,6 +1804,48 @@ def main():
         """)
         
         st.markdown(f"*Version 4.0 • {datetime.now().year}*")
+
+        # Visual settings
+        st.markdown("### 🎨 Visual Settings")
+        st.session_state['settings']['bubble_size_max'] = st.slider(
+            "Maximum bubble size", 10, 100, 40, 5
+        )
+        
+        st.session_state['settings']['color_palette'] = st.selectbox(
+            "Color palette",
+            list(COLOR_PALETTES.keys()),
+            index=0
+        )
+        
+        st.session_state['settings']['heatmap_colorscale'] = st.selectbox(
+            "Heatmap colorscale",
+            ['viridis', 'plasma', 'inferno', 'magma', 'cividis', 'coolwarm', 'RdBu_r', 'YlOrRd'],
+            index=0
+        )
+        
+        st.session_state['settings']['zipf_colorscale'] = st.selectbox(
+            "Zipf plot colorscale",
+            ['viridis', 'plasma', 'inferno', 'magma', 'cividis', 'rainbow', 'jet'],
+            index=0
+        )
+        
+        st.session_state['settings']['show_labels'] = st.checkbox(
+            "Show term labels on scatter plots", value=True
+        )
+        
+        # НОВЫЙ ВИДЖЕТ ДЛЯ HEATMAP
+        st.session_state['settings']['show_heatmap_values'] = st.checkbox(
+            "Show values in heatmap cells", value=True,
+            help="Display normalized frequency values in each cell of the heatmap"
+        )
+    
+    # Label angle strategy
+    st.session_state['settings']['label_angle_strategy'] = st.selectbox(
+        "Label angle strategy",
+        ['auto', 'horizontal', 'random', 'radial'],
+        index=0,
+        help="How to angle labels to avoid overlap"
+    )
     
     # Main content area
     col1, col2 = st.columns([2, 1])
@@ -1999,3 +2065,4 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
