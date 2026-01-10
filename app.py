@@ -871,26 +871,36 @@ def plot_10_maturity_timeline(df, settings):
 
 def optimize_figure_for_export(fig, graph_num):
     """Optimize figure settings for PNG export"""
+    import numpy as np
+    
+    if fig is None:
+        return fig
+        
     # Remove complex elements that might cause export issues
     if hasattr(fig, 'layout'):
         # Simplify complex annotations
-        if len(fig.layout.annotations) > 10:
-            # Keep only first 5 annotations for export
-            fig.layout.annotations = fig.layout.annotations[:5]
+        if hasattr(fig.layout, 'annotations') and fig.layout.annotations:
+            if len(fig.layout.annotations) > 10:
+                # Keep only first 5 annotations for export
+                fig.layout.annotations = fig.layout.annotations[:5]
         
         # Reduce data points for scatter plots
         if graph_num in [1, 5, 10]:  # Scatter plots
             for trace in fig.data:
-                if hasattr(trace, 'mode') and 'markers' in trace.mode:
-                    # Limit to 1000 points maximum
-                    if hasattr(trace, 'x') and len(trace.x) > 1000:
-                        indices = np.linspace(0, len(trace.x)-1, 1000, dtype=int)
-                        trace.x = [trace.x[i] for i in indices]
-                        trace.y = [trace.y[i] for i in indices]
-                        if hasattr(trace, 'text'):
-                            trace.text = [trace.text[i] for i in indices] if trace.text else None
+                if hasattr(trace, 'mode') and trace.mode and 'markers' in trace.mode:
+                    # Limit to 500 points maximum for better export
+                    if hasattr(trace, 'x') and trace.x is not None and len(trace.x) > 500:
+                        try:
+                            indices = np.linspace(0, len(trace.x)-1, 500, dtype=int)
+                            trace.x = [trace.x[i] for i in indices]
+                            trace.y = [trace.y[i] for i in indices]
+                            if hasattr(trace, 'text') and trace.text is not None:
+                                trace.text = [trace.text[i] for i in indices] if len(trace.text) > 0 else None
+                        except:
+                            pass  # If sampling fails, keep original
     
     return fig
+
 
 def create_zip_file(figures, df, settings):
     """Create ZIP file with all graphs"""
@@ -903,27 +913,30 @@ def create_zip_file(figures, df, settings):
     fallback_exports = 0
     
     with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
-        for i, fig in enumerate(figures, 1):
-            if fig is not None:
+        for i, current_fig in enumerate(figures, 1):
+            if current_fig is not None:
                 try:
+                    # Оптимизируем график перед экспортом
+                    fig_optimized = optimize_figure_for_export(current_fig, i)
+                    
                     # First, ensure figure is valid
-                    if hasattr(fig, 'data') and len(fig.data) > 0:
+                    if hasattr(fig_optimized, 'data') and len(fig_optimized.data) > 0:
                         # Try multiple strategies for PNG export
                         img_bytes = None
                         
-                        # Strategy 1: Try with lower resolution first
+                        # Strategy 1: Try with optimized resolution
                         try:
-                            img_bytes = fig.to_image(
+                            img_bytes = fig_optimized.to_image(
                                 format="png", 
-                                width=1000,  # Reduced from 1200
-                                height=700,  # Reduced from 800
+                                width=1000,
+                                height=700,
                                 scale=1,
                                 engine="kaleido"  # Explicitly use kaleido
                             )
                         except Exception as e1:
                             # Strategy 2: Try even lower resolution
                             try:
-                                img_bytes = fig.to_image(
+                                img_bytes = fig_optimized.to_image(
                                     format="png", 
                                     width=800,
                                     height=600,
@@ -933,31 +946,12 @@ def create_zip_file(figures, df, settings):
                             except Exception as e2:
                                 # Strategy 3: Try default parameters
                                 try:
-                                    img_bytes = fig.to_image(
+                                    img_bytes = fig_optimized.to_image(
                                         format="png", 
                                         engine="kaleido"
                                     )
                                 except Exception as e3:
-                                    # Strategy 4: Try with auto height
-                                    try:
-                                        # Calculate appropriate height based on figure content
-                                        height = 600
-                                        if hasattr(fig, 'layout') and hasattr(fig.layout, 'height'):
-                                            height = int(fig.layout.height) if fig.layout.height else 600
-                                        elif i in [2, 4, 8]:  # Bar charts
-                                            height = 800
-                                        elif i == 6:  # Heatmap
-                                            height = min(400 + settings['n_terms_heatmap'] * 15, 1200)
-                                        
-                                        img_bytes = fig.to_image(
-                                            format="png", 
-                                            width=1000,
-                                            height=height,
-                                            scale=1,
-                                            engine="kaleido"
-                                        )
-                                    except Exception as e4:
-                                        raise Exception(f"All PNG strategies failed: {str(e4)}")
+                                    raise Exception(f"PNG export failed: {str(e3)[:100]}")
                         
                         # If we got PNG bytes, write to ZIP
                         if img_bytes and len(img_bytes) > 100:  # Ensure we have actual image data
@@ -970,8 +964,6 @@ def create_zip_file(figures, df, settings):
                 except Exception as e:
                     # Fallback: save as HTML with clear warning
                     try:
-                        st.warning(f"⚠️ Graph {i} saved as HTML instead of PNG. Error: {str(e)[:100]}")
-                        
                         # Create HTML with responsive settings
                         html_content = f"""
                         <!DOCTYPE html>
@@ -982,7 +974,7 @@ def create_zip_file(figures, df, settings):
                         </head>
                         <body>
                             <div style="width: 100%; height: 90vh;">
-                                {fig.to_html(full_html=False, include_plotlyjs=False)}
+                                {current_fig.to_html(full_html=False, include_plotlyjs=False)}
                             </div>
                             <p style="color: red; font-weight: bold;">
                                 Note: This graph was saved as HTML because PNG export failed.
@@ -1005,11 +997,6 @@ def create_zip_file(figures, df, settings):
                         ========================
                         Original error: {str(e)}
                         Fallback error: {str(inner_e)}
-                        
-                        Figure info:
-                        - Has data: {hasattr(fig, 'data')}
-                        - Data length: {len(fig.data) if hasattr(fig, 'data') else 0}
-                        - Layout: {fig.layout.to_plotly_json() if hasattr(fig, 'layout') else 'No layout'}
                         
                         Try increasing memory or using HTML export.
                         """
@@ -1080,13 +1067,8 @@ RECOMMENDATIONS FOR SCIENTIFIC PUBLICATION:
     
     zip_buffer.seek(0)
     
-    # Show export summary
-    if fallback_exports > 0:
-        st.info(f"📊 Export complete: {successful_exports} PNGs, {fallback_exports} HTMLs (see README.txt for details)")
-    else:
-        st.success(f"✅ All {successful_exports} graphs exported as PNG!")
-    
     return zip_buffer
+    
 # ========== ОСНОВНОЙ ИНТЕРФЕЙС STREAMLIT ==========
 def main():
     # Заголовок приложения
@@ -1432,6 +1414,7 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
 
 
 
