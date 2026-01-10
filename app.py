@@ -1805,34 +1805,6 @@ def main():
         
         st.markdown(f"*Version 4.0 • {datetime.now().year}*")
 
-        # Visual settings
-        st.markdown("### 🎨 Visual Settings")
-        st.session_state['settings']['bubble_size_max'] = st.slider(
-            "Maximum bubble size", 10, 100, 40, 5
-        )
-        
-        st.session_state['settings']['color_palette'] = st.selectbox(
-            "Color palette",
-            list(COLOR_PALETTES.keys()),
-            index=0
-        )
-        
-        st.session_state['settings']['heatmap_colorscale'] = st.selectbox(
-            "Heatmap colorscale",
-            ['viridis', 'plasma', 'inferno', 'magma', 'cividis', 'coolwarm', 'RdBu_r', 'YlOrRd'],
-            index=0
-        )
-        
-        st.session_state['settings']['zipf_colorscale'] = st.selectbox(
-            "Zipf plot colorscale",
-            ['viridis', 'plasma', 'inferno', 'magma', 'cividis', 'rainbow', 'jet'],
-            index=0
-        )
-        
-        st.session_state['settings']['show_labels'] = st.checkbox(
-            "Show term labels on scatter plots", value=True
-        )
-        
         # НОВЫЙ ВИДЖЕТ ДЛЯ HEATMAP
         st.session_state['settings']['show_heatmap_values'] = st.checkbox(
             "Show values in heatmap cells", value=True,
@@ -2065,4 +2037,5 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
 
