@@ -6,3 +6,4 @@ streamlit
 streamlit-aggrid
 matplotlib
 seaborn
+adjust-text
