@@ -12,6 +12,7 @@ import base64
 from datetime import datetime
 import warnings
 import math
+from adjustText import adjust_text
 warnings.filterwarnings('ignore')
 
 # ========== НАСТРОЙКИ ПО УМОЛЧАНИЮ ==========
@@ -1999,4 +2000,5 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
 
