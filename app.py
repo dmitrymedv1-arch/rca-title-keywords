@@ -869,53 +869,157 @@ def plot_10_maturity_timeline(df, settings):
     
     return fig
 
+def optimize_figure_for_export(fig, graph_num):
+    """Optimize figure settings for PNG export"""
+    # Remove complex elements that might cause export issues
+    if hasattr(fig, 'layout'):
+        # Simplify complex annotations
+        if len(fig.layout.annotations) > 10:
+            # Keep only first 5 annotations for export
+            fig.layout.annotations = fig.layout.annotations[:5]
+        
+        # Reduce data points for scatter plots
+        if graph_num in [1, 5, 10]:  # Scatter plots
+            for trace in fig.data:
+                if hasattr(trace, 'mode') and 'markers' in trace.mode:
+                    # Limit to 1000 points maximum
+                    if hasattr(trace, 'x') and len(trace.x) > 1000:
+                        indices = np.linspace(0, len(trace.x)-1, 1000, dtype=int)
+                        trace.x = [trace.x[i] for i in indices]
+                        trace.y = [trace.y[i] for i in indices]
+                        if hasattr(trace, 'text'):
+                            trace.text = [trace.text[i] for i in indices] if trace.text else None
+    
+    return fig
+
+# Используйте в create_zip_file:
+fig_optimized = optimize_figure_for_export(fig, i)
+img_bytes = fig_optimized.to_image(format="png", width=1000, height=700, engine="kaleido")
+
 def create_zip_file(figures, df, settings):
     """Create ZIP file with all graphs"""
+    import warnings
+    warnings.filterwarnings('ignore')
+    
     zip_buffer = io.BytesIO()
     
     successful_exports = 0
-    html_exports = 0
+    fallback_exports = 0
     
     with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
         for i, fig in enumerate(figures, 1):
             if fig is not None:
                 try:
-                    # First, validate the figure
+                    # First, ensure figure is valid
                     if hasattr(fig, 'data') and len(fig.data) > 0:
-                        # Ensure figure has valid layout
-                        fig.update_layout(width=1200, height=800)
+                        # Try multiple strategies for PNG export
+                        img_bytes = None
                         
-                        # Try to save as PNG
-                        img_bytes = fig.to_image(
-                            format="png", 
-                            width=1200, 
-                            height=800, 
-                            scale=1  # Changed from 2 to 1 for reliability
-                        )
-                        filename = f"graph_{i:02d}.png"
-                        successful_exports += 1
-                    else:
-                        raise ValueError(f"Graph {i} has no data")
+                        # Strategy 1: Try with lower resolution first
+                        try:
+                            img_bytes = fig.to_image(
+                                format="png", 
+                                width=1000,  # Reduced from 1200
+                                height=700,  # Reduced from 800
+                                scale=1,
+                                engine="kaleido"  # Explicitly use kaleido
+                            )
+                        except Exception as e1:
+                            # Strategy 2: Try even lower resolution
+                            try:
+                                img_bytes = fig.to_image(
+                                    format="png", 
+                                    width=800,
+                                    height=600,
+                                    scale=1,
+                                    engine="kaleido"
+                                )
+                            except Exception as e2:
+                                # Strategy 3: Try default parameters
+                                try:
+                                    img_bytes = fig.to_image(
+                                        format="png", 
+                                        engine="kaleido"
+                                    )
+                                except Exception as e3:
+                                    # Strategy 4: Try with auto height
+                                    try:
+                                        # Calculate appropriate height based on figure content
+                                        height = 600
+                                        if hasattr(fig, 'layout') and hasattr(fig.layout, 'height'):
+                                            height = int(fig.layout.height) if fig.layout.height else 600
+                                        elif i in [2, 4, 8]:  # Bar charts
+                                            height = 800
+                                        elif i == 6:  # Heatmap
+                                            height = min(400 + settings['n_terms_heatmap'] * 15, 1200)
+                                        
+                                        img_bytes = fig.to_image(
+                                            format="png", 
+                                            width=1000,
+                                            height=height,
+                                            scale=1,
+                                            engine="kaleido"
+                                        )
+                                    except Exception as e4:
+                                        raise Exception(f"All PNG strategies failed: {str(e4)}")
                         
+                        # If we got PNG bytes, write to ZIP
+                        if img_bytes and len(img_bytes) > 100:  # Ensure we have actual image data
+                            filename = f"graph_{i:02d}.png"
+                            zip_file.writestr(filename, img_bytes)
+                            successful_exports += 1
+                        else:
+                            raise ValueError("Generated PNG is too small or invalid")
+                            
                 except Exception as e:
-                    # Fallback: save as HTML
+                    # Fallback: save as HTML with clear warning
                     try:
-                        html_content = fig.to_html(
-                            full_html=False, 
-                            include_plotlyjs='cdn',
-                            config={'responsive': True}
-                        )
+                        st.warning(f"⚠️ Graph {i} saved as HTML instead of PNG. Error: {str(e)[:100]}")
+                        
+                        # Create HTML with responsive settings
+                        html_content = f"""
+                        <!DOCTYPE html>
+                        <html>
+                        <head>
+                            <title>Graph {i}</title>
+                            <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+                        </head>
+                        <body>
+                            <div style="width: 100%; height: 90vh;">
+                                {fig.to_html(full_html=False, include_plotlyjs=False)}
+                            </div>
+                            <p style="color: red; font-weight: bold;">
+                                Note: This graph was saved as HTML because PNG export failed.
+                                Error: {str(e)[:200]}
+                            </p>
+                        </body>
+                        </html>
+                        """
+                        
                         img_bytes = html_content.encode('utf-8')
                         filename = f"graph_{i:02d}.html"
-                        html_exports += 1
+                        fallback_exports += 1
+                        
+                        zip_file.writestr(filename, img_bytes)
+                        
                     except Exception as inner_e:
-                        # Create a simple text placeholder
-                        error_text = f"Graph {i} could not be exported. Error: {str(e)[:100]}"
+                        # Ultimate fallback: save as JSON/error text
+                        error_text = f"""
+                        ERROR EXPORTING GRAPH {i}
+                        ========================
+                        Original error: {str(e)}
+                        Fallback error: {str(inner_e)}
+                        
+                        Figure info:
+                        - Has data: {hasattr(fig, 'data')}
+                        - Data length: {len(fig.data) if hasattr(fig, 'data') else 0}
+                        - Layout: {fig.layout.to_plotly_json() if hasattr(fig, 'layout') else 'No layout'}
+                        
+                        Try increasing memory or using HTML export.
+                        """
                         img_bytes = error_text.encode('utf-8')
-                        filename = f"graph_{i:02d}.txt"
-                
-                # Add to ZIP
-                zip_file.writestr(filename, img_bytes)
+                        filename = f"graph_{i:02d}_ERROR.txt"
+                        zip_file.writestr(filename, img_bytes)
         
         # Save settings
         settings_text = "SETTINGS USED FOR ANALYSIS:\n"
@@ -924,13 +1028,17 @@ def create_zip_file(figures, df, settings):
         
         zip_file.writestr("settings.txt", settings_text)
         
-        # Save data summary
+        # Save data summary with export statistics
         summary = f"""SCIENTIFIC TERMS EVOLUTION ANALYSIS
 Generation date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
 Total terms analyzed: {len(df)}
 Graphs generated: {len([f for f in figures if f is not None])}
 Successfully exported as PNG: {successful_exports}
-Exported as HTML: {html_exports}
+Exported as HTML (fallback): {fallback_exports}
+
+EXPORT NOTES:
+{'⚠️ Some graphs exported as HTML due to PNG export limitations' if fallback_exports > 0 else '✓ All graphs exported as PNG'}
+{'For better PNG export, ensure kaleido is installed: pip install -U kaleido' if fallback_exports > 0 else ''}
 
 DATA SUMMARY:
 - Average stability: {df['Stability'].mean():.3f}
@@ -950,6 +1058,12 @@ LIST OF GRAPHS:
 9. Zipf Distribution of Scientific Vocabulary
 10. Maturity Dynamics of Key Terms
 
+PNG EXPORT TIPS:
+1. For complex graphs, try reducing the number of terms
+2. Ensure kaleido is installed: pip install kaleido
+3. For large datasets, export individual graphs as HTML
+4. Consider using smaller dimensions for PNG export
+
 RECOMMENDATIONS FOR SCIENTIFIC PUBLICATION:
 - Graphs 1, 4, 5 are most informative for discussion
 - Graph 9 shows fundamental linguistic properties
@@ -957,10 +1071,26 @@ RECOMMENDATIONS FOR SCIENTIFIC PUBLICATION:
 - Consider using colorblind-friendly palettes for accessibility"""
         
         zip_file.writestr("README.txt", summary)
+        
+        # Also save a simplified CSV of the data
+        df_simple = df.copy()
+        # Keep only essential columns for CSV
+        essential_cols = ['Title term', 'Type', 'Analyzed norm count', 
+                         'Reference norm count', 'Citing norm Count', 
+                         'Total norm count', 'Transfer Index', 'Stability']
+        df_simple = df_simple[essential_cols]
+        csv_data = df_simple.to_csv(index=False)
+        zip_file.writestr("data_summary.csv", csv_data)
     
     zip_buffer.seek(0)
+    
+    # Show export summary
+    if fallback_exports > 0:
+        st.info(f"📊 Export complete: {successful_exports} PNGs, {fallback_exports} HTMLs (see README.txt for details)")
+    else:
+        st.success(f"✅ All {successful_exports} graphs exported as PNG!")
+    
     return zip_buffer
-
 # ========== ОСНОВНОЙ ИНТЕРФЕЙС STREAMLIT ==========
 def main():
     # Заголовок приложения
@@ -1306,6 +1436,7 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
 
 
 
