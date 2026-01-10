@@ -6,12 +6,12 @@ import matplotlib
 from matplotlib.patches import Patch, Circle, ConnectionPatch
 from matplotlib.lines import Line2D
 import seaborn as sns
-from adjustText import adjust_text
 import io
 import zipfile
 import base64
 from datetime import datetime
 import warnings
+import math
 warnings.filterwarnings('ignore')
 
 # ========== НАСТРОЙКИ ПО УМОЛЧАНИЮ ==========
@@ -68,6 +68,84 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+# ========== АЛЬТЕРНАТИВНЫЙ КОД ДЛЯ adjust_text ==========
+def adjust_text_custom(texts, ax=None, expand_points=(1.2, 1.2), 
+                      force_text=(0.5, 0.5), force_points=(0.5, 0.5),
+                      arrowprops=None, **kwargs):
+    """
+    Простая альтернатива adjust_text для предотвращения перекрытия текста.
+    Работает без внешних зависимостей.
+    """
+    if not texts:
+        return
+    
+    if ax is None:
+        ax = plt.gca()
+    
+    # Получаем границы графика
+    xlim = ax.get_xlim()
+    ylim = ax.get_ylim()
+    x_range = xlim[1] - xlim[0]
+    y_range = ylim[1] - ylim[0]
+    
+    # Конвертируем тексты в более простую структуру
+    text_info = []
+    for text in texts:
+        bbox = text.get_window_extent()
+        bbox = bbox.transformed(ax.transData.inverted())
+        text_info.append({
+            'text': text,
+            'bbox': bbox,
+            'x': text.get_position()[0],
+            'y': text.get_position()[1],
+            'ha': text.get_ha(),
+            'va': text.get_va(),
+            'rotation': text.get_rotation()
+        })
+    
+    # Простая эвристика: двигаем тексты, которые сильно перекрываются
+    for i in range(len(text_info)):
+        for j in range(i + 1, len(text_info)):
+            ti = text_info[i]
+            tj = text_info[j]
+            
+            # Проверяем перекрытие
+            bbox_i = ti['bbox']
+            bbox_j = tj['bbox']
+            
+            # Если перекрываются
+            if (bbox_i.intersection(bbox_j).area > 0):
+                # Вычисляем вектор смещения
+                dx = ti['x'] - tj['x']
+                dy = ti['y'] - tj['y']
+                dist = math.sqrt(dx*dx + dy*dy) if dx != 0 or dy != 0 else 0.01
+                
+                if dist < 0.01:
+                    dist = 0.01
+                
+                # Нормализуем вектор
+                dx_norm = dx / dist
+                dy_norm = dy / dist
+                
+                # Смещаем тексты
+                offset = x_range * 0.01  # 1% от диапазона X
+                
+                # Смещаем оба текста в противоположные стороны
+                new_x_i = ti['x'] + dx_norm * offset
+                new_y_i = ti['y'] + dy_norm * offset
+                new_x_j = tj['x'] - dx_norm * offset
+                new_y_j = tj['y'] - dy_norm * offset
+                
+                # Обновляем позиции
+                ti['text'].set_position((new_x_i, new_y_i))
+                tj['text'].set_position((new_x_j, new_y_j))
+                
+                # Обновляем информацию о bbox (приблизительно)
+                ti['x'] = new_x_i
+                ti['y'] = new_y_i
+                tj['x'] = new_x_j
+                tj['y'] = new_y_j
+
 # ========== ФУНКЦИИ ДЛЯ АНАЛИЗА ==========
 def create_dataframe_from_text(text):
     """Create DataFrame from entered text"""
@@ -81,19 +159,27 @@ def create_dataframe_from_text(text):
             if line.strip():
                 parts = line.split('\t')
                 if len(parts) >= 10:
-                    data.append({
-                        'Title term': parts[0].strip(),
-                        'Variants': parts[1].strip(),
-                        'Type': parts[2].strip(),
-                        'Analyzed count': float(parts[3]),
-                        'Reference count': float(parts[4]),
-                        'Citing Count': float(parts[5]),
-                        'Analyzed norm count': float(parts[6]),
-                        'Reference norm count': float(parts[7]),
-                        'Citing norm Count': float(parts[8]),
-                        'Total norm count': float(parts[9])
-                    })
+                    try:
+                        data.append({
+                            'Title term': parts[0].strip(),
+                            'Variants': parts[1].strip(),
+                            'Type': parts[2].strip(),
+                            'Analyzed count': float(parts[3]),
+                            'Reference count': float(parts[4]),
+                            'Citing Count': float(parts[5]),
+                            'Analyzed norm count': float(parts[6]),
+                            'Reference norm count': float(parts[7]),
+                            'Citing norm Count': float(parts[8]),
+                            'Total norm count': float(parts[9])
+                        })
+                    except ValueError as e:
+                        st.warning(f"Skipping invalid row: {line[:50]}... Error: {e}")
+                        continue
         
+        if not data:
+            st.error("No valid data rows found.")
+            return None
+            
         df = pd.DataFrame(data)
         
         if len(df) > 0:
@@ -101,10 +187,12 @@ def create_dataframe_from_text(text):
             df = calculate_additional_metrics(df)
             return df
         else:
+            st.error("DataFrame created but empty.")
             return None
     
     except Exception as e:
         st.error(f"Data processing error: {e}")
+        st.error("Please check your data format. Each line should have 10 tab-separated values.")
         return None
 
 def calculate_additional_metrics(df):
@@ -266,15 +354,15 @@ def add_labels_with_angles(ax, x_coords, y_coords, labels, angle_strategy='auto'
                           ha='center', va='bottom')
             texts.append(text)
     
-    # Используем adjust_text для предотвращения перекрытия
+    # Используем нашу кастомную функцию для предотвращения перекрытия
     try:
-        adjust_text(texts, ax=ax, 
-                   arrowprops=dict(arrowstyle='-', color='gray', alpha=0.3, lw=0.5),
-                   expand_points=(1.2, 1.2),
-                   force_text=(0.5, 0.5),
-                   force_points=(0.5, 0.5))
-    except:
-        pass  # Если adjust_text не работает, оставляем как есть
+        adjust_text_custom(texts, ax=ax, 
+                          expand_points=(1.2, 1.2),
+                          force_text=(0.5, 0.5),
+                          force_points=(0.5, 0.5))
+    except Exception as e:
+        st.warning(f"Label adjustment error: {e}")
+        pass  # Если adjust_text_custom не работает, оставляем как есть
     
     return ax
 
@@ -1104,8 +1192,8 @@ def plot_8_variability_analysis(df, settings):
     
     # Add count labels on top of bars
     for bar, count in zip(bars, variant_counts):
-        height = bar.get_height()
-        ax.text(bar.get_x() + bar.get_width()/2, height + 0.1,
+        height_val = bar.get_height()
+        ax.text(bar.get_x() + bar.get_width()/2, height_val + 0.1,
                f'{int(count)}', ha='center', va='bottom', fontsize=9)
     
     # Set x-axis labels (term names)
@@ -1548,8 +1636,6 @@ def main():
             'font_size_axes': 11,
             'font_size_ticks': 10,
             'font_size_legend': 10,
-            'font_size_heatmap_text': 9,
-            'font_size_heatmap_y': 8,
             'bubble_size_max': 40,
             'color_palette': 'Scientific (default)',
             'heatmap_colorscale': 'viridis',
@@ -1675,6 +1761,7 @@ def main():
         - Adjustable label angles to avoid overlap
         - Correct timeline order: Reference → Analyzed → Citing
         - Partial labeling for clarity in crowded plots
+        - No external dependencies required for adjust-text
         """)
         
         # About the app
@@ -1689,9 +1776,10 @@ def main():
         
         All graphs are optimized for scientific publications.
         Matplotlib ensures reliable PNG export.
+        Custom text adjustment algorithm avoids external dependencies.
         """)
         
-        st.markdown(f"*Version 3.0 • {datetime.now().year}*")
+        st.markdown(f"*Version 4.0 • {datetime.now().year}*")
     
     # Main content area
     col1, col2 = st.columns([2, 1])
@@ -1898,7 +1986,17 @@ def main():
                 plt.close(fig10)
             else:
                 st.warning("Could not create graph 10")
+    
+    # Footer
+    st.markdown("---")
+    st.markdown("""
+    <div style='text-align: center; color: gray; font-size: 0.9em;'>
+    Scientific Terms Evolution Analysis v4.0 • No external dependencies required • 
+    Custom text adjustment algorithm implemented
+    </div>
+    """, unsafe_allow_html=True)
 
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
