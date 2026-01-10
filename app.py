@@ -892,10 +892,6 @@ def optimize_figure_for_export(fig, graph_num):
     
     return fig
 
-# Используйте в create_zip_file:
-fig_optimized = optimize_figure_for_export(fig, i)
-img_bytes = fig_optimized.to_image(format="png", width=1000, height=700, engine="kaleido")
-
 def create_zip_file(figures, df, settings):
     """Create ZIP file with all graphs"""
     import warnings
@@ -1436,6 +1432,7 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
 
 
 
