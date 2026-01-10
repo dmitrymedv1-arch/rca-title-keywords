@@ -900,8 +900,7 @@ def optimize_figure_for_export(fig, graph_num):
                             pass  # If sampling fails, keep original
     
     return fig
-
-
+    
 def create_zip_file(figures, df, settings):
     """Create ZIP file with all graphs"""
     import warnings
@@ -916,70 +915,101 @@ def create_zip_file(figures, df, settings):
         for i, current_fig in enumerate(figures, 1):
             if current_fig is not None:
                 try:
-                    # Оптимизируем график перед экспортом
-                    fig_optimized = optimize_figure_for_export(current_fig, i)
-                    
-                    # First, ensure figure is valid
-                    if hasattr(fig_optimized, 'data') and len(fig_optimized.data) > 0:
-                        # Try multiple strategies for PNG export
-                        img_bytes = None
+                    # Проверяем, является ли фигура Plotly Figure
+                    if hasattr(current_fig, 'to_image'):
+                        # Устанавливаем размеры фигуры
+                        current_fig.update_layout(
+                            width=1200,
+                            height=800,
+                            paper_bgcolor='white',
+                            plot_bgcolor='white'
+                        )
                         
-                        # Strategy 1: Try with optimized resolution
+                        # Пробуем сохранить как PNG
                         try:
-                            img_bytes = fig_optimized.to_image(
-                                format="png", 
-                                width=1000,
-                                height=700,
-                                scale=1,
-                                engine="kaleido"  # Explicitly use kaleido
-                            )
-                        except Exception as e1:
-                            # Strategy 2: Try even lower resolution
+                            # Попытка 1: с использованием kaleido (рекомендуется)
                             try:
-                                img_bytes = fig_optimized.to_image(
+                                # Проверяем доступность kaleido
+                                import kaleido
+                                img_bytes = current_fig.to_image(
                                     format="png", 
-                                    width=800,
-                                    height=600,
+                                    width=1200, 
+                                    height=800,
                                     scale=1,
                                     engine="kaleido"
                                 )
-                            except Exception as e2:
-                                # Strategy 3: Try default parameters
-                                try:
-                                    img_bytes = fig_optimized.to_image(
-                                        format="png", 
-                                        engine="kaleido"
-                                    )
-                                except Exception as e3:
-                                    raise Exception(f"PNG export failed: {str(e3)[:100]}")
-                        
-                        # If we got PNG bytes, write to ZIP
-                        if img_bytes and len(img_bytes) > 100:  # Ensure we have actual image data
-                            filename = f"graph_{i:02d}.png"
-                            zip_file.writestr(filename, img_bytes)
-                            successful_exports += 1
-                        else:
-                            raise ValueError("Generated PNG is too small or invalid")
+                            except (ImportError, Exception) as e:
+                                # Попытка 2: без указания движка (автовыбор)
+                                img_bytes = current_fig.to_image(
+                                    format="png", 
+                                    width=1200, 
+                                    height=800,
+                                    scale=1
+                                )
                             
+                            # Проверяем, что получили валидные данные PNG
+                            if img_bytes and len(img_bytes) > 100:
+                                filename = f"graph_{i:02d}.png"
+                                zip_file.writestr(filename, img_bytes)
+                                successful_exports += 1
+                            else:
+                                raise ValueError("PNG data is empty or too small")
+                                
+                        except Exception as e:
+                            # Пробуем меньшие размеры
+                            try:
+                                img_bytes = current_fig.to_image(
+                                    format="png", 
+                                    width=800, 
+                                    height=600,
+                                    scale=1
+                                )
+                                
+                                if img_bytes and len(img_bytes) > 100:
+                                    filename = f"graph_{i:02d}.png"
+                                    zip_file.writestr(filename, img_bytes)
+                                    successful_exports += 1
+                                else:
+                                    raise ValueError("PNG data is empty even with smaller size")
+                                    
+                            except Exception as e2:
+                                raise Exception(f"PNG export failed: {str(e2)[:100]}")
+                    
+                    else:
+                        raise ValueError("Figure object doesn't have to_image method")
+                        
                 except Exception as e:
-                    # Fallback: save as HTML with clear warning
+                    # Fallback: save as HTML с информацией об ошибке
                     try:
-                        # Create HTML with responsive settings
+                        st.warning(f"⚠️ Graph {i} saved as HTML: {str(e)[:100]}")
+                        
                         html_content = f"""
                         <!DOCTYPE html>
                         <html>
                         <head>
                             <title>Graph {i}</title>
                             <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+                            <style>
+                                body {{ margin: 20px; background: white; }}
+                                .info {{ 
+                                    background: #fff3cd; 
+                                    border: 1px solid #ffeaa7; 
+                                    padding: 10px; 
+                                    margin: 10px 0; 
+                                    border-radius: 5px;
+                                }}
+                                .error {{ color: #e74c3c; font-weight: bold; }}
+                            </style>
                         </head>
                         <body>
-                            <div style="width: 100%; height: 90vh;">
+                            <div class="info">
+                                <strong>Note:</strong> This graph was saved as HTML because PNG export failed.
+                                <div class="error">Error: {str(e)[:200]}</div>
+                                <div>To export as PNG, install: <code>pip install -U kaleido</code></div>
+                            </div>
+                            <div style="width: 100%; height: 85vh;">
                                 {current_fig.to_html(full_html=False, include_plotlyjs=False)}
                             </div>
-                            <p style="color: red; font-weight: bold;">
-                                Note: This graph was saved as HTML because PNG export failed.
-                                Error: {str(e)[:200]}
-                            </p>
                         </body>
                         </html>
                         """
@@ -991,14 +1021,14 @@ def create_zip_file(figures, df, settings):
                         zip_file.writestr(filename, img_bytes)
                         
                     except Exception as inner_e:
-                        # Ultimate fallback: save as JSON/error text
+                        # Ultimate fallback: save as error text
                         error_text = f"""
                         ERROR EXPORTING GRAPH {i}
                         ========================
-                        Original error: {str(e)}
-                        Fallback error: {str(inner_e)}
+                        PNG Error: {str(e)[:200]}
+                        HTML Error: {str(inner_e)[:200]}
                         
-                        Try increasing memory or using HTML export.
+                        Data points: {len(current_fig.data) if hasattr(current_fig, 'data') else 'N/A'}
                         """
                         img_bytes = error_text.encode('utf-8')
                         filename = f"graph_{i:02d}_ERROR.txt"
@@ -1041,11 +1071,10 @@ LIST OF GRAPHS:
 9. Zipf Distribution of Scientific Vocabulary
 10. Maturity Dynamics of Key Terms
 
-PNG EXPORT TIPS:
-1. For complex graphs, try reducing the number of terms
-2. Ensure kaleido is installed: pip install kaleido
-3. For large datasets, export individual graphs as HTML
-4. Consider using smaller dimensions for PNG export
+PNG EXPORT REQUIREMENTS:
+1. Install kaleido for reliable PNG export: pip install -U kaleido
+2. For Streamlit Cloud, add kaleido to requirements.txt
+3. If PNG fails, HTML files are provided as fallback
 
 RECOMMENDATIONS FOR SCIENTIFIC PUBLICATION:
 - Graphs 1, 4, 5 are most informative for discussion
@@ -1057,16 +1086,15 @@ RECOMMENDATIONS FOR SCIENTIFIC PUBLICATION:
         
         # Also save a simplified CSV of the data
         df_simple = df.copy()
-        # Keep only essential columns for CSV
         essential_cols = ['Title term', 'Type', 'Analyzed norm count', 
                          'Reference norm count', 'Citing norm Count', 
                          'Total norm count', 'Transfer Index', 'Stability']
-        df_simple = df_simple[essential_cols]
+        available_cols = [col for col in essential_cols if col in df_simple.columns]
+        df_simple = df_simple[available_cols]
         csv_data = df_simple.to_csv(index=False)
         zip_file.writestr("data_summary.csv", csv_data)
     
     zip_buffer.seek(0)
-    
     return zip_buffer
     
 # ========== ОСНОВНОЙ ИНТЕРФЕЙС STREAMLIT ==========
@@ -1414,6 +1442,7 @@ def main():
 # Запуск приложения
 if __name__ == "__main__":
     main()
+
 
 
 
