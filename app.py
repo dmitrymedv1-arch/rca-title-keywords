@@ -2,6 +2,10 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+
+import altair as alt
+alt.data_transformers.disable_max_rows()
+
 import matplotlib
 from matplotlib.patches import Patch, Circle, ConnectionPatch
 from matplotlib.lines import Line2D
