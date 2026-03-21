@@ -7,4 +7,3 @@ streamlit-aggrid
 matplotlib
 seaborn
 altair==4.2.2
-imghdr
