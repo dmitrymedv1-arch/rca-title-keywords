@@ -6,4 +6,4 @@ streamlit
 streamlit-aggrid
 matplotlib
 seaborn
-
+altair
