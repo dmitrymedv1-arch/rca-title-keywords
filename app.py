@@ -1,14 +1,35 @@
-# app.py
-"""
-📊 Title Keywords Analyzer - Scientific Visualizations
-Interactive tool for analyzing title keywords with scientific publication style visualizations
-"""
+import os
+import sys
+import warnings
 
+# Отключаем предупреждения Streamlit о версиях
+os.environ['STREAMLIT_WATCHER_TYPE'] = 'none'
+os.environ['MPLBACKEND'] = 'Agg'
+
+# Monkey patch для altair - создаем недостающий модуль
+import types
+try:
+    import altair
+    # Создаем недостающий модуль vegalite.v4
+    if not hasattr(altair, 'vegalite'):
+        altair.vegalite = types.ModuleType('altair.vegalite')
+    if not hasattr(altair.vegalite, 'v4'):
+        altair.vegalite.v4 = types.ModuleType('altair.vegalite.v4')
+        altair.vegalite.v4.api = types.ModuleType('altair.vegalite.v4.api')
+        # Создаем заглушку для Chart
+        class ChartStub:
+            def __init__(self, *args, **kwargs):
+                pass
+        altair.vegalite.v4.api.Chart = ChartStub
+except ImportError:
+    pass
+
+# Теперь импортируем streamlit
 import streamlit as st
 import pandas as pd
 import numpy as np
 import matplotlib
-matplotlib.use('Agg')  # Использовать неинтерактивный бэкенд
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy import stats
@@ -16,17 +37,15 @@ from scipy.spatial.distance import pdist, squareform
 import io
 import zipfile
 import base64
-import warnings
-warnings.filterwarnings('ignore')
 
 # Импортируем adjust_text с обработкой ошибок
 try:
     from adjustText import adjust_text
 except ImportError:
-    # Создаем заглушку, если adjustText не установлен
     def adjust_text(texts, **kwargs):
         pass
-    adjust_text = adjust_text
+
+warnings.filterwarnings('ignore')
 
 # Page configuration
 st.set_page_config(
