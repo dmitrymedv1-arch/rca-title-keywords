@@ -6,3 +6,5 @@ seaborn
 scipy
 adjustText
 plotly
+squarify
+networkx
