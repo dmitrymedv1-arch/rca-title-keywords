@@ -7,6 +7,8 @@ Interactive tool for analyzing title keywords with scientific publication style 
 import streamlit as st
 import pandas as pd
 import numpy as np
+import matplotlib
+matplotlib.use('Agg')  # Использовать неинтерактивный бэкенд
 import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy import stats
@@ -14,9 +16,17 @@ from scipy.spatial.distance import pdist, squareform
 import io
 import zipfile
 import base64
-from adjustText import adjust_text
 import warnings
 warnings.filterwarnings('ignore')
+
+# Импортируем adjust_text с обработкой ошибок
+try:
+    from adjustText import adjust_text
+except ImportError:
+    # Создаем заглушку, если adjustText не установлен
+    def adjust_text(texts, **kwargs):
+        pass
+    adjust_text = adjust_text
 
 # Page configuration
 st.set_page_config(
