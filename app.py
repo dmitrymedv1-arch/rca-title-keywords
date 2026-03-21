@@ -16,7 +16,7 @@ try:
     if not hasattr(altair.vegalite, 'v4'):
         altair.vegalite.v4 = types.ModuleType('altair.vegalite.v4')
         altair.vegalite.v4.api = types.ModuleType('altair.vegalite.v4.api')
-        # Создаем заглушку для Chart
+        # Создаем заглушку для Chartа
         class ChartStub:
             def __init__(self, *args, **kwargs):
                 pass
@@ -1187,6 +1187,7 @@ def create_sankey_diagram(df, top_n=20, settings=None):
     try:
         import plotly.graph_objects as go
         from plotly.subplots import make_subplots
+        import plotly.io as pio
         
         # Prepare data for Sankey diagram
         top_df = df.nlargest(top_n, 'Total_norm').copy()
@@ -1234,7 +1235,7 @@ def create_sankey_diagram(df, top_n=20, settings=None):
         node_indices = {node: i for i, node in enumerate(all_nodes)}
         
         # Create Sankey diagram with plotly
-        fig = go.Figure(data=[go.Sankey(
+        plotly_fig = go.Figure(data=[go.Sankey(
             node=dict(
                 pad=15,
                 thickness=20,
@@ -1250,7 +1251,7 @@ def create_sankey_diagram(df, top_n=20, settings=None):
             )
         )])
         
-        fig.update_layout(
+        plotly_fig.update_layout(
             title_text=f"Term Type Flow to Citation Categories (Top-{len(top_df)} Terms)",
             font_size=12,
             font_family="Times New Roman",
@@ -1260,6 +1261,23 @@ def create_sankey_diagram(df, top_n=20, settings=None):
             plot_bgcolor='white'
         )
         
+        # Convert plotly figure to matplotlib figure
+        # Save plotly figure to a temporary bytes buffer and load with matplotlib
+        import io
+        from PIL import Image
+        
+        # Render plotly figure to image
+        img_bytes = plotly_fig.to_image(format="png", width=1000, height=700)
+        img = Image.open(io.BytesIO(img_bytes))
+        
+        # Create matplotlib figure
+        fig, ax = plt.subplots(figsize=(12, 8))
+        ax.imshow(img)
+        ax.axis('off')
+        ax.set_title(f'Term Type Flow to Citation Categories (Top-{len(top_df)} Terms)', 
+                     fontsize=12, fontweight='bold', pad=20)
+        
+        plt.tight_layout()
         return fig
         
     except ImportError:
@@ -1268,7 +1286,12 @@ def create_sankey_diagram(df, top_n=20, settings=None):
                 ha='center', va='center', transform=ax.transAxes)
         ax.set_title('Sankey Diagram (Plotly Required)')
         return fig
-
+    except Exception as e:
+        fig, ax = plt.subplots(figsize=(12, 8))
+        ax.text(0.5, 0.5, f'Error creating Sankey diagram: {str(e)[:100]}', 
+                ha='center', va='center', transform=ax.transAxes)
+        ax.set_title('Sankey Diagram (Error)')
+        return fig
 
 def create_treemap(df, top_n=30, settings=None):
     """12. Treemap: Hierarchical term distribution by type"""
