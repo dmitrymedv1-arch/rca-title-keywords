@@ -1,21 +1,10 @@
-import sys
-import types
-
-# Создаем фейковый модуль imghdr
-if 'imghdr' not in sys.modules:
-    imghdr = types.ModuleType('imghdr')
-    
-    def what(file, h=None):
-        return None
-    
-    imghdr.what = what
-    sys.modules['imghdr'] = imghdr
-
-# Теперь импортируем streamlit
 import streamlit as st
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.image as mpimg
+from PIL import Image
+import io
 
 import altair as alt
 alt.data_transformers.disable_max_rows()
@@ -24,7 +13,6 @@ import matplotlib
 from matplotlib.patches import Patch, Circle, ConnectionPatch
 from matplotlib.lines import Line2D
 import seaborn as sns
-import io
 import zipfile
 import base64
 from datetime import datetime
@@ -1777,6 +1765,12 @@ def main():
             "Axis line width", 0.5, 3.0, 1.5, 0.1
         )
         
+        # Heatmap value display setting
+        st.session_state['settings']['show_heatmap_values'] = st.checkbox(
+            "Show values in heatmap cells", value=True,
+            help="Display normalized frequency values in each cell of the heatmap"
+        )
+        
         st.markdown("---")
         st.markdown("### 📌 Instructions")
         st.markdown("""
@@ -1786,6 +1780,10 @@ def main():
         4. **Use tabs** to view different visualizations
         5. **Adjust settings** in the sidebar for customization
         6. **Download all graphs** in ZIP archive if needed
+        
+        ---
+        
+        **Example data:**
         
         ---
         
