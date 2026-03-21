@@ -1216,9 +1216,9 @@ def create_sankey_diagram(df, top_n=20, settings=None):
             
             # Determine citing category
             citing_val = row['Citing_norm'] if 'Citing_norm' in row else 0
-            if citing_val > row['Citing_norm'].quantile(0.7) if 'Citing_norm' in top_df.columns else 0:
+            if citing_val > top_df['Citing_norm'].quantile(0.7) if 'Citing_norm' in top_df.columns else 0:
                 citing_cat = 'High Citing'
-            elif citing_val > row['Citing_norm'].quantile(0.3) if 'Citing_norm' in top_df.columns else 0:
+            elif citing_val > top_df['Citing_norm'].quantile(0.3) if 'Citing_norm' in top_df.columns else 0:
                 citing_cat = 'Medium Citing'
             else:
                 citing_cat = 'Low Citing'
