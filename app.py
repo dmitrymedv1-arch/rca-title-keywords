@@ -1,3 +1,25 @@
+import sys
+import types
+
+# Create a dummy imghdr module to fix Python 3.13 compatibility
+# This is a workaround for Streamlit's import of imghdr
+class DummyImghdr:
+    def what(self, file, h=None):
+        return None
+    
+    def what_file(self, file):
+        return None
+    
+    def what_bytes(self, h):
+        return None
+
+# Create and register the dummy module
+dummy_imghdr = types.ModuleType('imghdr')
+dummy_imghdr.what = lambda file, h=None: None
+dummy_imghdr.what_file = lambda file: None
+dummy_imghdr.what_bytes = lambda h: None
+sys.modules['imghdr'] = dummy_imghdr
+
 import streamlit as st
 import pandas as pd
 import numpy as np
