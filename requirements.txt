@@ -1,11 +1,8 @@
-plotly
-kaleido
+streamlit
 pandas
 numpy
-streamlit
 matplotlib
 seaborn
-adjustText
 scipy
-openpyxl
-altair
+adjustText
+plotly
