@@ -1,3 +1,4 @@
+import fix_imghdr
 import streamlit as st
 import pandas as pd
 import numpy as np
