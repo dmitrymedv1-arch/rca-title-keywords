@@ -1329,7 +1329,7 @@ def create_treemap(df, top_n=30, settings=None):
     
     # Create treemap
     sizes = top_df['Total_norm'].values
-    labels = [f"{term}\n({top_df.loc[idx, 'Type'] if 'Type' in top_df.columns else ''})\n{sizes[i]:.2f}" 
+    labels = [f"{term}\n({top_df.loc[i, 'Type'] if 'Type' in top_df.columns else ''})\n{sizes[i]:.2f}" 
               for i, term in enumerate(top_df['Term'])]
     
     squarify.plot(sizes=sizes, label=labels, color=colors, alpha=0.8, ax=ax)
