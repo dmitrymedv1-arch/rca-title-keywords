@@ -38,6 +38,28 @@ import io
 import zipfile
 import base64
 
+# Импортируем дополнительные библиотеки для новых графиков
+try:
+    import networkx as nx
+    NETWORKX_AVAILABLE = True
+except ImportError:
+    NETWORKX_AVAILABLE = False
+    warnings.warn("networkx not available. Network graph will be disabled.")
+
+try:
+    import squarify
+    SQUARIFY_AVAILABLE = True
+except ImportError:
+    SQUARIFY_AVAILABLE = False
+    warnings.warn("squarify not available. Treemap will be disabled.")
+
+try:
+    from sklearn.preprocessing import MinMaxScaler
+    SKLEARN_AVAILABLE = True
+except ImportError:
+    SKLEARN_AVAILABLE = False
+    warnings.warn("scikit-learn not available. Parallel coordinates will use manual normalization.")
+
 # Импортируем adjust_text с обработкой ошибок
 try:
     from adjustText import adjust_text
@@ -224,6 +246,13 @@ def parse_title_keywords_data(input_text=None, uploaded_file=None):
         if total_sum > 0:
             df['Contribution_pct'] = (df['Total_norm'] / total_sum) * 100
         
+        # Calculate rank changes for slope chart
+        if 'Analyzed_norm' in df.columns and 'Citing_norm' in df.columns:
+            df['Analyzed_Rank'] = df['Analyzed_norm'].rank(ascending=False, method='min')
+            df['Citing_Rank'] = df['Citing_norm'].rank(ascending=False, method='min')
+            df['Rank_Change'] = df['Analyzed_Rank'] - df['Citing_Rank']
+            df['Rank_Change_Abs'] = df['Rank_Change'].abs()
+        
         # Reset index
         df = df.reset_index(drop=True)
         
@@ -301,13 +330,25 @@ def create_insights_report(df, top_n=20):
             type_info = f" ({row['Type']})" if 'Type' in row and pd.notna(row['Type']) else ""
             report.append(f"      {term}{type_info}: {row['Citing_Reference_Ratio']:.3f}")
     
+    # By Rank Change (for slope chart)
+    if 'Rank_Change_Abs' in df.columns and len(df) > 0:
+        top_changers = df.nlargest(min(top_n, len(df)), 'Rank_Change_Abs')
+        report.append(f"\n   4. By Rank Change (analyzed vs citing position shift):")
+        for idx, row in top_changers.head(10).iterrows():
+            term = row['Term'][:50] if len(str(row['Term'])) > 50 else row['Term']
+            type_info = f" ({row['Type']})" if 'Type' in row and pd.notna(row['Type']) else ""
+            change = row['Rank_Change']
+            direction = "↑" if change > 0 else "↓"
+            report.append(f"      {term}{type_info}: {direction} {abs(change):.0f} positions")
+    
     # Statistics by type
     if 'Type' in df.columns:
         report.append(f"\n📊 STATISTICS BY TERM TYPE:")
         type_stats = df.groupby('Type').agg({
             'Total_norm': ['count', 'mean', 'sum'],
             'Citing_norm': 'mean',
-            'Reference_norm': 'mean'
+            'Reference_norm': 'mean',
+            'Variants_count': 'mean' if 'Variants_count' in df.columns else None
         }).round(4)
         
         for type_name in type_stats.index:
@@ -316,10 +357,18 @@ def create_insights_report(df, top_n=20):
                 mean_total = type_stats.loc[type_name, ('Total_norm', 'mean')]
                 sum_total = type_stats.loc[type_name, ('Total_norm', 'sum')]
                 report.append(f"   • {type_name}: {count} terms, avg Total_norm: {mean_total:.4f}, sum: {sum_total:.4f}")
+                if 'Variants_count' in df.columns and ('Variants_count', 'mean') in type_stats.columns:
+                    avg_variants = type_stats.loc[type_name, ('Variants_count', 'mean')]
+                    report.append(f"     - Avg variants: {avg_variants:.1f}")
     
     # Correlations
     report.append(f"\n🔗 KEY CORRELATIONS:")
     numeric_cols = ['Analyzed_norm', 'Reference_norm', 'Citing_norm', 'Total_norm']
+    if 'Variants_count' in df.columns:
+        numeric_cols.append('Variants_count')
+    if 'Citing_Reference_Ratio' in df.columns:
+        numeric_cols.append('Citing_Reference_Ratio')
+    
     available_cols = [col for col in numeric_cols if col in df.columns]
     
     if len(available_cols) > 1:
@@ -1126,6 +1175,436 @@ def create_radar_chart(df, top_n=5, settings=None):
     return fig
 
 
+# ============================================================================
+# NEW PLOT FUNCTIONS FOR ENHANCED VISUALIZATION
+# ============================================================================
+
+def create_sankey_diagram(df, top_n=20, settings=None):
+    """11. Sankey Diagram: Flow between term types and metrics"""
+    if settings is None:
+        settings = {}
+    
+    try:
+        import plotly.graph_objects as go
+        from plotly.subplots import make_subplots
+        
+        # Prepare data for Sankey diagram
+        top_df = df.nlargest(top_n, 'Total_norm').copy()
+        
+        if len(top_df) == 0:
+            fig, ax = plt.subplots(figsize=(12, 8))
+            ax.text(0.5, 0.5, 'No data available', ha='center', va='center')
+            ax.set_title('Sankey Diagram (No Data)')
+            return fig
+        
+        # Create categories for flow
+        if 'Type' in top_df.columns:
+            types = top_df['Type'].fillna('Unknown').unique()
+        else:
+            types = ['All Terms']
+        
+        # Create source-target pairs based on term type and metric dominance
+        sources = []
+        targets = []
+        values = []
+        
+        # Define metric categories
+        metric_categories = ['High Citing', 'Medium Citing', 'Low Citing']
+        
+        for idx, row in top_df.iterrows():
+            term_type = row['Type'] if 'Type' in row else 'All Terms'
+            
+            # Determine citing category
+            citing_val = row['Citing_norm'] if 'Citing_norm' in row else 0
+            if citing_val > row['Citing_norm'].quantile(0.7) if 'Citing_norm' in top_df.columns else 0:
+                citing_cat = 'High Citing'
+            elif citing_val > row['Citing_norm'].quantile(0.3) if 'Citing_norm' in top_df.columns else 0:
+                citing_cat = 'Medium Citing'
+            else:
+                citing_cat = 'Low Citing'
+            
+            sources.append(term_type)
+            targets.append(citing_cat)
+            values.append(row['Total_norm'])
+        
+        # Create unique nodes
+        unique_sources = list(set(sources))
+        unique_targets = list(set(targets))
+        all_nodes = unique_sources + unique_targets
+        node_indices = {node: i for i, node in enumerate(all_nodes)}
+        
+        # Create Sankey diagram with plotly
+        fig = go.Figure(data=[go.Sankey(
+            node=dict(
+                pad=15,
+                thickness=20,
+                line=dict(color="black", width=0.5),
+                label=all_nodes,
+                color="rgba(50, 150, 200, 0.8)"
+            ),
+            link=dict(
+                source=[node_indices[s] for s in sources],
+                target=[node_indices[t] for t in targets],
+                value=values,
+                color="rgba(100, 100, 100, 0.3)"
+            )
+        )])
+        
+        fig.update_layout(
+            title_text=f"Term Type Flow to Citation Categories (Top-{len(top_df)} Terms)",
+            font_size=12,
+            font_family="Times New Roman",
+            width=1000,
+            height=700,
+            paper_bgcolor='white',
+            plot_bgcolor='white'
+        )
+        
+        return fig
+        
+    except ImportError:
+        fig, ax = plt.subplots(figsize=(12, 8))
+        ax.text(0.5, 0.5, 'Plotly not installed. Install with: pip install plotly', 
+                ha='center', va='center', transform=ax.transAxes)
+        ax.set_title('Sankey Diagram (Plotly Required)')
+        return fig
+
+
+def create_treemap(df, top_n=30, settings=None):
+    """12. Treemap: Hierarchical term distribution by type"""
+    if settings is None:
+        settings = {}
+    
+    try:
+        import squarify
+    except ImportError:
+        fig, ax = plt.subplots(figsize=(12, 8))
+        ax.text(0.5, 0.5, 'squarify library not installed\npip install squarify', 
+                ha='center', va='center', transform=ax.transAxes)
+        return fig
+    
+    fig, ax = plt.subplots(figsize=(14, 10))
+    ax.set_facecolor('white')
+    fig.patch.set_facecolor('white')
+    
+    # Prepare data by type
+    top_df = df.nlargest(top_n, 'Total_norm').copy()
+    
+    if len(top_df) == 0:
+        ax.text(0.5, 0.5, 'No data available', ha='center', va='center')
+        return fig
+    
+    # Create colors based on type
+    if 'Type' in top_df.columns:
+        types = top_df['Type'].fillna('Other')
+        unique_types = types.unique()
+        cmap = plt.cm.get_cmap(settings.get('cmap', 'Set3'))
+        color_dict = {t: cmap(i / len(unique_types)) for i, t in enumerate(unique_types)}
+        colors = [color_dict[t] for t in types]
+    else:
+        colors = plt.cm.viridis(np.linspace(0.2, 0.8, len(top_df)))
+    
+    # Create treemap
+    sizes = top_df['Total_norm'].values
+    labels = [f"{term}\n({top_df.loc[idx, 'Type'] if 'Type' in top_df.columns else ''})\n{sizes[i]:.2f}" 
+              for i, term in enumerate(top_df['Term'])]
+    
+    squarify.plot(sizes=sizes, label=labels, color=colors, alpha=0.8, ax=ax)
+    ax.axis('off')
+    ax.set_title(f'Term Distribution Treemap (Top-{len(top_df)} by Total Norm)', 
+                 fontsize=12, fontweight='bold', pad=20)
+    
+    # Add legend for types
+    if 'Type' in top_df.columns and len(unique_types) <= 10:
+        from matplotlib.patches import Patch
+        legend_elements = [Patch(facecolor=color_dict[t], edgecolor='black', label=t) 
+                          for t in unique_types]
+        ax.legend(handles=legend_elements, title='Term Type', fontsize=9, 
+                 title_fontsize=10, loc='upper left', bbox_to_anchor=(1.02, 1))
+        plt.tight_layout(rect=[0, 0, 0.85, 1])
+    else:
+        plt.tight_layout()
+    
+    return fig
+
+
+def create_parallel_coordinates(df, top_n=20, settings=None):
+    """13. Parallel Coordinates: Multi-dimensional term profile comparison"""
+    if settings is None:
+        settings = {}
+    
+    fig, ax = plt.subplots(figsize=(14, 8))
+    ax.set_facecolor('white')
+    fig.patch.set_facecolor('white')
+    
+    # Select metrics
+    metrics = ['Analyzed_norm', 'Reference_norm', 'Citing_norm', 'Total_norm']
+    available = [m for m in metrics if m in df.columns]
+    
+    if len(available) < 3:
+        ax.text(0.5, 0.5, 'Insufficient metrics for parallel coordinates\n(need at least 3 metrics)', 
+                ha='center', va='center', transform=ax.transAxes)
+        ax.set_title('Parallel Coordinates (Insufficient Data)')
+        return fig
+    
+    # Prepare data
+    top_df = df.nlargest(top_n, 'Total_norm')[['Term'] + available].copy()
+    
+    if len(top_df) == 0:
+        ax.text(0.5, 0.5, 'No data available', ha='center', va='center', transform=ax.transAxes)
+        return fig
+    
+    # Normalize data
+    if SKLEARN_AVAILABLE:
+        scaler = MinMaxScaler()
+        normalized = scaler.fit_transform(top_df[available])
+    else:
+        # Manual normalization
+        normalized = np.zeros_like(top_df[available].values)
+        for i, col in enumerate(available):
+            col_min = top_df[col].min()
+            col_max = top_df[col].max()
+            if col_max > col_min:
+                normalized[:, i] = (top_df[col].values - col_min) / (col_max - col_min)
+            else:
+                normalized[:, i] = 0.5
+    
+    # Plot each term as a line
+    colors = plt.cm.viridis(np.linspace(0.2, 0.8, len(top_df)))
+    
+    for i, (idx, row) in enumerate(top_df.iterrows()):
+        ax.plot(range(len(available)), normalized[i], 'o-', 
+                color=colors[i], alpha=0.7, linewidth=1.5, 
+                label=wrap_text(str(row['Term']), 15))
+    
+    ax.set_xticks(range(len(available)))
+    ax.set_xticklabels([m.replace('_norm', '').replace('_', ' ').title() for m in available], 
+                       rotation=45, ha='right', fontsize=10)
+    ax.set_ylabel('Normalized Value', fontsize=11, fontweight='bold')
+    ax.set_title(f'Parallel Coordinates: Multi-Dimensional Term Profile (Top-{len(top_df)})', 
+                 fontsize=12, fontweight='bold', pad=20)
+    ax.grid(True, alpha=0.3, linestyle='--')
+    
+    # Only show legend if not too many terms
+    if len(top_df) <= 15:
+        ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), fontsize=8)
+        plt.tight_layout(rect=[0, 0, 0.85, 1])
+    else:
+        plt.tight_layout()
+    
+    return fig
+
+
+def create_network_graph(df, top_n=25, settings=None):
+    """14. Network Graph: Semantic relationships between terms"""
+    if settings is None:
+        settings = {}
+    
+    if not NETWORKX_AVAILABLE:
+        fig, ax = plt.subplots(figsize=(12, 10))
+        ax.text(0.5, 0.5, 'NetworkX not installed. Install with: pip install networkx', 
+                ha='center', va='center', transform=ax.transAxes)
+        ax.set_title('Network Graph (NetworkX Required)')
+        return fig
+    
+    fig, ax = plt.subplots(figsize=(14, 12))
+    ax.set_facecolor('white')
+    fig.patch.set_facecolor('white')
+    
+    # Prepare data
+    top_df = df.nlargest(top_n, 'Total_norm').copy().reset_index(drop=True)
+    
+    if len(top_df) < 3:
+        ax.text(0.5, 0.5, 'Need at least 3 terms for network graph', 
+                ha='center', va='center', transform=ax.transAxes)
+        return fig
+    
+    # Create graph
+    G = nx.Graph()
+    
+    # Add nodes
+    for idx, row in top_df.iterrows():
+        node_size = row['Total_norm'] * 500 + 100
+        node_color = settings.get('scatter_color', '#3498DB')
+        
+        if 'Type' in row and pd.notna(row['Type']):
+            if row['Type'] == 'scientific':
+                node_color = '#E74C3C'
+            elif row['Type'] == 'content':
+                node_color = '#3498DB'
+            elif row['Type'] == 'compound':
+                node_color = '#2ECC71'
+            else:
+                node_color = '#F39C12'
+        
+        G.add_node(row['Term'], size=node_size, color=node_color, 
+                   total_norm=row['Total_norm'], type=row.get('Type', 'Unknown'))
+    
+    # Create edges based on shared variants or type similarity
+    for i in range(len(top_df)):
+        for j in range(i+1, len(top_df)):
+            term1 = top_df.iloc[i]
+            term2 = top_df.iloc[j]
+            
+            # Calculate similarity score
+            similarity = 0
+            
+            # Same type
+            if 'Type' in term1 and 'Type' in term2 and term1['Type'] == term2['Type']:
+                similarity += 0.3
+            
+            # Shared variants (if variants available)
+            if 'Variants' in term1 and 'Variants' in term2:
+                variants1 = set(str(term1['Variants']).lower().split(','))
+                variants2 = set(str(term2['Variants']).lower().split(','))
+                common = len(variants1 & variants2)
+                if common > 0:
+                    similarity += min(0.4, common * 0.1)
+            
+            # Correlation in total norm (within factor of 2)
+            if 0.5 <= term1['Total_norm'] / max(term2['Total_norm'], 0.001) <= 2:
+                similarity += 0.2
+            
+            # Add edge if similarity > threshold
+            if similarity > 0.3:
+                G.add_edge(term1['Term'], term2['Term'], weight=similarity)
+    
+    # Set up layout
+    pos = nx.spring_layout(G, k=2, iterations=50, seed=42)
+    
+    # Get node sizes and colors
+    node_sizes = [G.nodes[node]['size'] for node in G.nodes()]
+    node_colors = [G.nodes[node]['color'] for node in G.nodes()]
+    
+    # Draw nodes
+    nx.draw_networkx_nodes(G, pos, ax=ax, node_size=node_sizes, 
+                          node_color=node_colors, alpha=0.8, edgecolors='black', linewidths=1)
+    
+    # Draw edges
+    edges = G.edges()
+    weights = [G[u][v]['weight'] for u, v in edges]
+    nx.draw_networkx_edges(G, pos, ax=ax, width=weights, alpha=0.5, edge_color='gray')
+    
+    # Draw labels
+    labels = {node: wrap_text(node, 15) for node in G.nodes()}
+    nx.draw_networkx_labels(G, pos, labels, ax=ax, font_size=8, font_weight='bold')
+    
+    ax.set_title(f'Term Relationship Network (Top-{len(top_df)} Terms by Total Norm)', 
+                 fontsize=12, fontweight='bold', pad=20)
+    ax.axis('off')
+    
+    # Add legend for node colors
+    from matplotlib.patches import Patch
+    legend_elements = []
+    if 'Type' in top_df.columns:
+        legend_elements.append(Patch(facecolor='#E74C3C', edgecolor='black', label='Scientific'))
+        legend_elements.append(Patch(facecolor='#3498DB', edgecolor='black', label='Content'))
+        legend_elements.append(Patch(facecolor='#2ECC71', edgecolor='black', label='Compound'))
+    legend_elements.append(Patch(facecolor='gray', edgecolor='black', label='Edge Weight'))
+    ax.legend(handles=legend_elements, fontsize=9, loc='upper left', bbox_to_anchor=(1.02, 1))
+    
+    plt.tight_layout(rect=[0, 0, 0.85, 1])
+    return fig
+
+
+def create_slope_chart(df, top_n=15, settings=None):
+    """15. Slope Chart: Rank change between Analyzed and Citing norms"""
+    if settings is None:
+        settings = {}
+    
+    fig, ax = plt.subplots(figsize=(12, 10))
+    ax.set_facecolor('white')
+    fig.patch.set_facecolor('white')
+    
+    # Check required columns
+    if 'Analyzed_norm' not in df.columns or 'Citing_norm' not in df.columns:
+        ax.text(0.5, 0.5, 'Required columns not found\n(need Analyzed_norm and Citing_norm)', 
+                ha='center', va='center', transform=ax.transAxes)
+        ax.set_title('Slope Chart (Insufficient Data)')
+        return fig
+    
+    # Calculate ranks if not already present
+    if 'Analyzed_Rank' not in df.columns:
+        df_copy = df.copy()
+        df_copy['Analyzed_Rank'] = df_copy['Analyzed_norm'].rank(ascending=False, method='min')
+        df_copy['Citing_Rank'] = df_copy['Citing_norm'].rank(ascending=False, method='min')
+        df_copy['Rank_Change'] = df_copy['Analyzed_Rank'] - df_copy['Citing_Rank']
+        df_copy['Rank_Change_Abs'] = df_copy['Rank_Change'].abs()
+    else:
+        df_copy = df.copy()
+    
+    # Select top terms by absolute rank change
+    top_changers = df_copy.nlargest(top_n, 'Rank_Change_Abs').copy().reset_index(drop=True)
+    
+    if len(top_changers) == 0:
+        ax.text(0.5, 0.5, 'No data available', ha='center', va='center', transform=ax.transAxes)
+        return fig
+    
+    # Prepare data for slope chart
+    terms = [wrap_text(str(t), 20) for t in top_changers['Term']]
+    analyzed_ranks = top_changers['Analyzed_Rank'].values
+    citing_ranks = top_changers['Citing_Rank'].values
+    
+    # Color by type or by direction of change
+    if 'Type' in top_changers.columns:
+        types = top_changers['Type'].fillna('Unknown')
+        unique_types = types.unique()
+        cmap = plt.cm.get_cmap(settings.get('cmap', 'Set2'))
+        color_dict = {t: cmap(i / len(unique_types)) for i, t in enumerate(unique_types)}
+        colors = [color_dict[t] for t in types]
+    else:
+        # Color by direction (red for increase in rank, blue for decrease)
+        colors = ['#E74C3C' if change > 0 else '#3498DB' for change in top_changers['Rank_Change']]
+    
+    # Plot each term as a line
+    for i, (term, a_rank, c_rank, color) in enumerate(zip(terms, analyzed_ranks, citing_ranks, colors)):
+        ax.plot([0, 1], [a_rank, c_rank], 'o-', color=color, linewidth=2, markersize=8, 
+                alpha=0.8, label=term if i < 10 else "")
+        
+        # Add rank labels
+        ax.text(-0.05, a_rank, f'{int(a_rank)}', ha='right', va='center', fontsize=9, fontweight='bold')
+        ax.text(1.05, c_rank, f'{int(c_rank)}', ha='left', va='center', fontsize=9, fontweight='bold')
+    
+    # Add term labels on the left side
+    for i, (term, a_rank) in enumerate(zip(terms, analyzed_ranks)):
+        ax.text(-0.15, a_rank, term, ha='right', va='center', fontsize=9, 
+               fontweight='bold' if i < 5 else 'normal')
+    
+    # Set axis properties
+    ax.set_xlim(-0.3, 1.3)
+    ax.set_xticks([0, 1])
+    ax.set_xticklabels(['Analyzed Norm Rank\n(Higher = Better)', 'Citing Norm Rank\n(Higher = Better)'], 
+                       fontsize=11, fontweight='bold')
+    ax.set_ylabel('Rank (1 = Highest)', fontsize=11, fontweight='bold')
+    ax.set_title(f'Rank Change: Analyzed vs Citing Norm (Top-{len(top_changers)} by Change)', 
+                 fontsize=12, fontweight='bold', pad=20)
+    ax.grid(True, alpha=0.3, linestyle='--', axis='y')
+    ax.invert_yaxis()  # Invert so rank 1 is at the top
+    
+    # Add annotation for direction
+    ax.text(0.5, 0.02, '↗ Upward arrow = Increasing relevance in citing articles', 
+            transform=ax.transAxes, ha='center', fontsize=9, style='italic',
+            bbox=dict(boxstyle='round', facecolor='#F0F0F0', alpha=0.8))
+    
+    # Add legend for types or directions
+    if 'Type' in top_changers.columns and len(unique_types) <= 10:
+        from matplotlib.patches import Patch
+        legend_elements = [Patch(facecolor=color_dict[t], edgecolor='black', label=t) 
+                          for t in unique_types]
+        ax.legend(handles=legend_elements, title='Term Type', fontsize=9, 
+                 title_fontsize=10, loc='lower right')
+    else:
+        from matplotlib.patches import Patch
+        legend_elements = [
+            Patch(facecolor='#E74C3C', edgecolor='black', label='Increased Rank (More cited)'),
+            Patch(facecolor='#3498DB', edgecolor='black', label='Decreased Rank (Less cited)')
+        ]
+        ax.legend(handles=legend_elements, fontsize=9, loc='lower right')
+    
+    plt.tight_layout()
+    return fig
+
+
 def create_download_zip(plots_dict, df, report):
     """Create ZIP archive with all plots and data"""
     zip_buffer = io.BytesIO()
@@ -1167,6 +1646,11 @@ Plot Descriptions:
 - 8_bubble_cloud: Term Bubble Cloud by Type
 - 9_variants_complexity: Variants Complexity Chart
 - 10_radar_chart: Term Profile Comparison
+- 11_sankey: Sankey Diagram - Type to Citation Flow
+- 12_treemap: Hierarchical Term Distribution
+- 13_parallel_coordinates: Multi-Dimensional Profile Comparison
+- 14_network_graph: Semantic Relationship Network
+- 15_slope_chart: Rank Change Analysis
 
 All plots are in scientific style with white background and black borders.
 """
@@ -1327,7 +1811,7 @@ protony\tproton, protonic, prototypical\tcontent\t2\t146\t20\t0.1\t0.0648\t0.053
         
         st.header("📈 Visualization Plots")
         
-        # Define available plots
+        # Define available plots - UPDATED with new plots
         plot_types = [
             ("1_bubble_plot", "Bubble Plot: Significance vs Recent Relevance"),
             ("2_grouped_bar", "Grouped Bar: Source Distribution Profile"),
@@ -1338,7 +1822,12 @@ protony\tproton, protonic, prototypical\tcontent\t2\t146\t20\t0.1\t0.0648\t0.053
             ("7_stacked_percentage", "Stacked Bar: Source Contribution"),
             ("8_bubble_cloud", "Bubble Cloud: Term Types"),
             ("9_variants_complexity", "Variants Complexity Chart"),
-            ("10_radar_chart", "Radar Chart: Term Profile Comparison")
+            ("10_radar_chart", "Radar Chart: Term Profile Comparison"),
+            ("11_sankey", "Sankey Diagram: Type to Citation Flow"),
+            ("12_treemap", "Treemap: Hierarchical Term Distribution"),
+            ("13_parallel_coordinates", "Parallel Coordinates: Multi-Dimensional Profile"),
+            ("14_network_graph", "Network Graph: Semantic Relationships"),
+            ("15_slope_chart", "Slope Chart: Rank Change Analysis")
         ]
         
         # Create tabs for each plot
@@ -1368,7 +1857,7 @@ protony\tproton, protonic, prototypical\tcontent\t2\t146\t20\t0.1\t0.0648\t0.053
                     
                     with st.expander("🎨 Colors", expanded=False):
                         cmap_options = ['viridis', 'plasma', 'inferno', 'magma', 'cividis',
-                                       'coolwarm', 'RdBu_r', 'Set2', 'Set3']
+                                       'coolwarm', 'RdBu_r', 'Set2', 'Set3', 'Set1', 'tab10']
                         cmap = st.selectbox(
                             "Color map",
                             cmap_options, index=0,
@@ -1407,7 +1896,7 @@ protony\tproton, protonic, prototypical\tcontent\t2\t146\t20\t0.1\t0.0648\t0.053
                             'grid_alpha': grid_alpha
                         }
                         
-                        # Generate the specific plot
+                        # Generate the specific plot - UPDATED with new plots
                         if plot_key == "1_bubble_plot":
                             fig = create_bubble_plot(df, plot_top_n, label_strategy, settings)
                         elif plot_key == "2_grouped_bar":
@@ -1428,6 +1917,16 @@ protony\tproton, protonic, prototypical\tcontent\t2\t146\t20\t0.1\t0.0648\t0.053
                             fig = create_variants_complexity(df, plot_top_n, settings)
                         elif plot_key == "10_radar_chart":
                             fig = create_radar_chart(df, min(5, plot_top_n), settings)
+                        elif plot_key == "11_sankey":
+                            fig = create_sankey_diagram(df, plot_top_n, settings)
+                        elif plot_key == "12_treemap":
+                            fig = create_treemap(df, plot_top_n, settings)
+                        elif plot_key == "13_parallel_coordinates":
+                            fig = create_parallel_coordinates(df, plot_top_n, settings)
+                        elif plot_key == "14_network_graph":
+                            fig = create_network_graph(df, plot_top_n, settings)
+                        elif plot_key == "15_slope_chart":
+                            fig = create_slope_chart(df, plot_top_n, settings)
                         else:
                             fig = None
                         
@@ -1475,7 +1974,7 @@ protony\tproton, protonic, prototypical\tcontent\t2\t146\t20\t0.1\t0.0648\t0.053
         with col2:
             st.info("""
             **📈 Visualization**
-            - 10 different plot types
+            - 15 different plot types
             - Scientific styling
             - Interactive customization
             """)
