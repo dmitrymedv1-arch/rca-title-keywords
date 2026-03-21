@@ -1859,199 +1859,199 @@ def main():
             placeholder="cell\tcell, cells\tcontent\t6\t1486\t205\t0.6\t0.3897\t0.2625\t0.7722\noxide\toxidation, oxide\tcontent\t6\t1604\t194\t0.6\t0.4207\t0.2484\t0.7891\nhydrogen\thydrocarbon, hydrogen, hydrothermal, hydroxide, hydroxides\tcontent\t1\t343\t180\t0.1\t0.09\t0.2305\t0.3405",
             help="Paste data in TSV format. Each row - separate term."
         )
-    
+
     with col2:
-        st.markdown("### ⚡ Control Panel")
+    st.markdown("### ⚡ Control Panel")
+    
+    # Button for processing data
+    if st.button("📈 PROCESS DATA AND CREATE GRAPHS", 
+                type="primary", 
+                use_container_width=True):
         
-        # Button for processing data
-        if st.button("📈 PROCESS DATA AND CREATE GRAPHS", 
-                    type="primary", 
-                    use_container_width=True):
-            
-            if not data_text.strip():
-                st.error("❌ Please enter data for analysis.")
-            else:
-                with st.spinner("🔍 Processing data..."):
-                    # Process data
-                    df = create_dataframe_from_text(data_text)
-                    
-                    if df is not None:
-                        # Save data in session
-                        st.session_state['df'] = df
-                        st.session_state['data_processed'] = True
-                        
-                        # Show statistics
-                        st.success(f"✅ Successfully loaded {len(df)} terms")
-                        
-                        # Display statistics
-                        st.markdown("### 📊 Data Statistics")
-                        col_stat1, col_stat2, col_stat3 = st.columns(3)
-                        
-                        with col_stat1:
-                            st.metric("Total terms", len(df))
-                            if 'Type' in df.columns:
-                                st.metric("Term types", len(df['Type'].dropna().unique()))
-                            else:
-                                st.metric("Term types", "N/A")
-                        
-                        with col_stat2:
-                            st.metric("Average stability", f"{df['Stability'].mean():.3f}")
-                            st.metric("Max significance", f"{df['Total norm count'].max():.3f}")
-                        
-                        with col_stat3:
-                            trans_idx = df[df['Reference norm count'] > 0]['Transfer Index'].median()
-                            st.metric("Average transfer index", f"{trans_idx:.3f}")
-                            st.metric("Significance range", 
-                                     f"{df['Total norm count'].min():.4f} - {df['Total norm count'].max():.4f}")
-                        
-                        # Show data table
-                        with st.expander("📋 View data", expanded=False):
-                            st.dataframe(df, use_container_width=True)
-        
-        st.markdown("---")
-        
-        # Button for downloading all graphs
-        if 'data_processed' in st.session_state and st.session_state['data_processed']:
-            if st.button("📥 DOWNLOAD ALL GRAPHS (ZIP)", 
-                        use_container_width=True,
-                        type="secondary"):
+        if not data_text.strip():
+            st.error("❌ Please enter data for analysis.")
+        else:
+            with st.spinner("🔍 Processing data..."):
+                # Process data
+                df = create_dataframe_from_text(data_text)
                 
-                with st.spinner("🗜️ Creating ZIP archive..."):
-                    # Create all graphs
-                    figures = []
-                    df = st.session_state['df']
-                    settings = st.session_state['settings']
+                if df is not None:
+                    # Save data in session
+                    st.session_state['df'] = df
+                    st.session_state['data_processed'] = True
                     
-                    figures.append(plot_1_science_influence_map(df, settings))
-                    figures.append(plot_2_transfer_index(df, settings))
-                    figures.append(plot_3_term_evolution(df, settings))
-                    figures.append(plot_4_externality_score(df, settings))
-                    figures.append(plot_5_stability_vs_significance(df, settings))
-                    figures.append(plot_6_clustered_heatmap(df, settings))
-                    figures.append(plot_7_type_distribution(df, settings))
-                    figures.append(plot_8_variability_analysis(df, settings))
-                    figures.append(plot_9_zipf_law(df, settings))
-                    figures.append(plot_10_maturity_timeline(df, settings))
+                    # Show statistics
+                    st.success(f"✅ Successfully loaded {len(df)} terms")
                     
-                    # Create ZIP archive
-                    zip_buffer = create_zip_file(figures, df, settings)
+                    # Display statistics
+                    st.markdown("### 📊 Data Statistics")
+                    col_stat1, col_stat2, col_stat3 = st.columns(3)
                     
-                    # Create download button
-                    b64 = base64.b64encode(zip_buffer.getvalue()).decode()
-                    filename = f"scientific_terms_analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
+                    with col_stat1:
+                        st.metric("Total terms", len(df))
+                        if 'Type' in df.columns:
+                            st.metric("Term types", len(df['Type'].dropna().unique()))
+                        else:
+                            st.metric("Term types", "N/A")
                     
-                    href = f'<a href="data:application/zip;base64,{b64}" download="{filename}">⬇️ Download ZIP Archive</a>'
-                    st.markdown(href, unsafe_allow_html=True)
+                    with col_stat2:
+                        st.metric("Average stability", f"{df['Stability'].mean():.3f}")
+                        st.metric("Max significance", f"{df['Total norm count'].max():.3f}")
+                    
+                    with col_stat3:
+                        trans_idx = df[df['Reference norm count'] > 0]['Transfer Index'].median()
+                        st.metric("Average transfer index", f"{trans_idx:.3f}")
+                        st.metric("Significance range", 
+                                 f"{df['Total norm count'].min():.4f} - {df['Total norm count'].max():.4f}")
+                    
+                    # Show data table
+                    with st.expander("📋 View data", expanded=False):
+                        st.dataframe(df, use_container_width=True)
+    
+    st.markdown("---")
+    
+    # Button for downloading all graphs
+    if 'data_processed' in st.session_state and st.session_state['data_processed']:
+        if st.button("📥 DOWNLOAD ALL GRAPHS (ZIP)", 
+                    use_container_width=True,
+                    type="secondary"):
+            
+            with st.spinner("🗜️ Creating ZIP archive..."):
+                # Create all graphs
+                figures = []
+                df = st.session_state['df']
+                settings = st.session_state['settings']
+                
+                figures.append(plot_1_science_influence_map(df, settings))
+                figures.append(plot_2_transfer_index(df, settings))
+                figures.append(plot_3_term_evolution(df, settings))
+                figures.append(plot_4_externality_score(df, settings))
+                figures.append(plot_5_stability_vs_significance(df, settings))
+                figures.append(plot_6_clustered_heatmap(df, settings))
+                figures.append(plot_7_type_distribution(df, settings))
+                figures.append(plot_8_variability_analysis(df, settings))
+                figures.append(plot_9_zipf_law(df, settings))
+                figures.append(plot_10_maturity_timeline(df, settings))
+                
+                # Create ZIP archive
+                zip_buffer = create_zip_file(figures, df, settings)
+                
+                # Create download button
+                b64 = base64.b64encode(zip_buffer.getvalue()).decode()
+                filename = f"scientific_terms_analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
+                
+                href = f'<a href="data:application/zip;base64,{b64}" download="{filename}">⬇️ Download ZIP Archive</a>'
+                st.markdown(href, unsafe_allow_html=True)
     
     # Separator
     st.markdown("---")
     
     # Display graphs if data processed
     if 'data_processed' in st.session_state and st.session_state['data_processed']:
-        df = st.session_state['df']
-        settings = st.session_state['settings']
-        
-        st.markdown("## 📈 Visualization Results")
-        
-        # Create tabs for different graphs
-        tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10 = st.tabs([
-            "1️⃣ Influence Map", "2️⃣ Transfer Index", "3️⃣ Term Evolution",
-            "4️⃣ External vs Internal", "5️⃣ Stability vs Significance",
-            "6️⃣ Heatmap", "7️⃣ Type Distribution", "8️⃣ Variability",
-            "9️⃣ Zipf's Law", "🔟 Maturity Dynamics"
-        ])
-        
-        with tab1:
-            fig1 = plot_1_science_influence_map(df, settings)
-            if fig1:
-                st.pyplot(fig1)
-                plt.close(fig1)
-            else:
-                st.warning("Could not create graph 1")
-        
-        with tab2:
-            fig2 = plot_2_transfer_index(df, settings)
-            if fig2:
-                st.pyplot(fig2)
-                plt.close(fig2)
-            else:
-                st.warning("Could not create graph 2")
-        
-        with tab3:
-            fig3 = plot_3_term_evolution(df, settings)
-            if fig3:
-                st.pyplot(fig3)
-                plt.close(fig3)
-            else:
-                st.warning("Could not create graph 3")
-        
-        with tab4:
-            fig4 = plot_4_externality_score(df, settings)
-            if fig4:
-                st.pyplot(fig4)
-                plt.close(fig4)
-            else:
-                st.warning("Could not create graph 4")
-        
-        with tab5:
-            fig5 = plot_5_stability_vs_significance(df, settings)
-            if fig5:
-                st.pyplot(fig5)
-                plt.close(fig5)
-            else:
-                st.warning("Could not create graph 5")
-        
-        with tab6:
-            fig6 = plot_6_clustered_heatmap(df, settings)
-            if fig6:
-                st.pyplot(fig6)
-                plt.close(fig6)
-            else:
-                st.warning("Could not create graph 6")
-        
-        with tab7:
-            fig7 = plot_7_type_distribution(df, settings)
-            if fig7:
-                st.pyplot(fig7)
-                plt.close(fig7)
-            else:
-                st.warning("Could not create graph 7")
-        
-        with tab8:
-            fig8 = plot_8_variability_analysis(df, settings)
-            if fig8:
-                st.pyplot(fig8)
-                plt.close(fig8)
-            else:
-                st.warning("Could not create graph 8")
-        
-        with tab9:
-            fig9 = plot_9_zipf_law(df, settings)
-            if fig9:
-                st.pyplot(fig9)
-                plt.close(fig9)
-            else:
-                st.warning("Could not create graph 9")
-        
-        with tab10:
-            fig10 = plot_10_maturity_timeline(df, settings)
-            if fig10:
-                st.pyplot(fig10)
-                plt.close(fig10)
-            else:
-                st.warning("Could not create graph 10")
+    df = st.session_state['df']
+    settings = st.session_state['settings']
+    
+    st.markdown("## 📈 Visualization Results")
+    
+    # Create tabs for different graphs
+    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10 = st.tabs([
+        "1️⃣ Influence Map", "2️⃣ Transfer Index", "3️⃣ Term Evolution",
+        "4️⃣ External vs Internal", "5️⃣ Stability vs Significance",
+        "6️⃣ Heatmap", "7️⃣ Type Distribution", "8️⃣ Variability",
+        "9️⃣ Zipf's Law", "🔟 Maturity Dynamics"
+    ])
+    
+    with tab1:
+        fig1 = plot_1_science_influence_map(df, settings)
+        if fig1:
+            st.pyplot(fig1)
+            plt.close(fig1)
+        else:
+            st.warning("Could not create graph 1")
+    
+    with tab2:
+        fig2 = plot_2_transfer_index(df, settings)
+        if fig2:
+            st.pyplot(fig2)
+            plt.close(fig2)
+        else:
+            st.warning("Could not create graph 2")
+    
+    with tab3:
+        fig3 = plot_3_term_evolution(df, settings)
+        if fig3:
+            st.pyplot(fig3)
+            plt.close(fig3)
+        else:
+            st.warning("Could not create graph 3")
+    
+    with tab4:
+        fig4 = plot_4_externality_score(df, settings)
+        if fig4:
+            st.pyplot(fig4)
+            plt.close(fig4)
+        else:
+            st.warning("Could not create graph 4")
+    
+    with tab5:
+        fig5 = plot_5_stability_vs_significance(df, settings)
+        if fig5:
+            st.pyplot(fig5)
+            plt.close(fig5)
+        else:
+            st.warning("Could not create graph 5")
+    
+    with tab6:
+        fig6 = plot_6_clustered_heatmap(df, settings)
+        if fig6:
+            st.pyplot(fig6)
+            plt.close(fig6)
+        else:
+            st.warning("Could not create graph 6")
+    
+    with tab7:
+        fig7 = plot_7_type_distribution(df, settings)
+        if fig7:
+            st.pyplot(fig7)
+            plt.close(fig7)
+        else:
+            st.warning("Could not create graph 7")
+    
+    with tab8:
+        fig8 = plot_8_variability_analysis(df, settings)
+        if fig8:
+            st.pyplot(fig8)
+            plt.close(fig8)
+        else:
+            st.warning("Could not create graph 8")
+    
+    with tab9:
+        fig9 = plot_9_zipf_law(df, settings)
+        if fig9:
+            st.pyplot(fig9)
+            plt.close(fig9)
+        else:
+            st.warning("Could not create graph 9")
+    
+    with tab10:
+        fig10 = plot_10_maturity_timeline(df, settings)
+        if fig10:
+            st.pyplot(fig10)
+            plt.close(fig10)
+        else:
+            st.warning("Could not create graph 10")
     
     # Footer
     st.markdown("---")
     st.markdown("""
     <div style='text-align: center; color: gray; font-size: 0.9em;'>
-    Scientific Terms Evolution Analysis v4.0 • No external dependencies required • 
-    Custom text adjustment algorithm implemented
+    Scientific Terms Evolution Analysis v4.1 • No external dependencies required • 
+    Custom text adjustment algorithm implemented • Compatible with Python 3.13
     </div>
     """, unsafe_allow_html=True)
-
-# Запуск приложения
-if __name__ == "__main__":
+    
+    # Запуск приложения
+    if __name__ == "__main__":
     main()
 
 
