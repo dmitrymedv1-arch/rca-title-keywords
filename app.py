@@ -1,4 +1,17 @@
-import fix_imghdr
+import sys
+import types
+
+# Создаем фейковый модуль imghdr
+if 'imghdr' not in sys.modules:
+    imghdr = types.ModuleType('imghdr')
+    
+    def what(file, h=None):
+        return None
+    
+    imghdr.what = what
+    sys.modules['imghdr'] = imghdr
+
+# Теперь импортируем streamlit
 import streamlit as st
 import pandas as pd
 import numpy as np
